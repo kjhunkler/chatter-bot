@@ -4,6 +4,7 @@ import webpush from 'web-push';
 import { rateLimit } from 'express-rate-limit';
 import { fileURLToPath } from 'node:url';
 import { agentRoutes } from './agent.js';
+import { browserSessions } from './session.js';
 const app = express();
 const env = process.env;
 const google = new OAuth2Client(env.GOOGLE_CLIENT_ID);
@@ -26,16 +27,13 @@ function requireSetup(req, res, next) {
   if (missing.length) return res.status(503).json({ error: 'Server setup is incomplete. See the setup guide.' });
   next();
 }
-async function requireGoogle(req, res, next) {
+async function verifyGoogle(token) {
   try {
-    const token = req.headers.authorization?.match(/^Bearer (.+)$/)?.[1];
-    if (!token) throw new Error('Missing token');
     const ticket = await google.verifyIdToken({ idToken: token, audience: env.GOOGLE_CLIENT_ID });
     const user = ticket.getPayload();
-    if (!user?.sub || !user.email_verified) throw new Error('Unverified account');
-    req.user = { id: user.sub, name: user.name || 'Member' };
-    next();
-  } catch { res.status(401).json({ error: 'Please sign in with Google again.' }); }
+    if (!user?.sub || !user.email_verified) return null;
+    return { id: user.sub, name: user.name || 'Member' };
+  } catch { return null; }
 }
 async function db(path, body, type = 'application/json') {
   const url = `${env.SPACETIMEDB_URL.replace(/\/$/, '')}/v1/database/${encodeURIComponent(env.SPACETIMEDB_DATABASE)}/${path}`;
@@ -74,9 +72,11 @@ async function notifyQuestion(userId, runId) {
 }
 
 const agent = agentRoutes({ rows, reduce, notifyQuestion });
+const sessions = browserSessions({ rows, reduce, verifyGoogle });
 app.use('/api/agent-cli', requireSetup, agent.cli);
-app.use('/api/agent', requireSetup, requireGoogle, agent.phone);
-app.use('/api', requireSetup, requireGoogle);
+app.use('/api/auth', requireSetup, sessions.auth);
+app.use('/api/agent', requireSetup, sessions.authenticate, agent.phone);
+app.use('/api', requireSetup, sessions.authenticate);
 
 app.get('/api/messages', async (req, res) => {
   const data = await rows('SELECT * FROM message');

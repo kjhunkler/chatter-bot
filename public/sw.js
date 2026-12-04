@@ -1,4 +1,4 @@
-const CACHE = 'chatter-shell-v2';
+const CACHE = 'chatter-shell-v3';
 const SHELL = ['/', '/style.css', '/app.js', '/icon.svg', '/manifest.webmanifest'];
 self.addEventListener('install', event => event.waitUntil((async () => {
   const cache = await caches.open(CACHE);

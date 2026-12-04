@@ -14,7 +14,8 @@ const views = {
 };
 const stateLabels = {waiting:'Needs reply', active:'Active', done:'Done'};
 const eventLabels = {question:'Agent question', reply:'Your reply', done:'Run completed', status:'Agent update'};
-let view = 'inbox', selected = new URL(location.href).searchParams.get('run'), question, token, poll, registration;
+let view = 'inbox', selected = new URL(location.href).searchParams.get('run'), question, poll, registration;
+let signedIn = false, authPending = false;
 let generation = 0, refreshId = 0;
 const rendered = new Map();
 function changed(key, data) {
@@ -39,10 +40,10 @@ if ('serviceWorker' in navigator) {
   });
 }
 async function api(path, options = {}) {
-  const session = token;
-  const response = await fetch('/api/' + path, {...options, headers:{Authorization:'Bearer ' + session, 'Content-Type':'application/json'}});
+  const session = generation;
+  const response = await fetch('/api/' + path, {...options, headers:{'X-Chatter-Request':'same-origin', 'Content-Type':'application/json'}});
   const data = await response.json().catch(() => ({}));
-  if (!session || session !== token) throw new Error('Session changed.');
+  if (!signedIn || session !== generation) throw new Error('Session changed.');
   if (!response.ok) {
     if (response.status === 401) {
       const runId = selected;
@@ -54,6 +55,14 @@ async function api(path, options = {}) {
   }
   return data;
 }
+async function sessionRequest(method = 'GET', credential) {
+  const headers = {'X-Chatter-Request':'same-origin'};
+  if (credential) headers.Authorization = 'Bearer ' + credential;
+  const response = await fetch('/api/auth/session', {method, headers});
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.error || 'Chatter could not check your sign-in.');
+  return data.signedIn === true;
+}
 function clearSecret() {
   $('new-token').value = '';
   $('secret').hidden = true;
@@ -64,7 +73,7 @@ function clearQuestion() {
   $('reply-form').hidden = true;
 }
 function layout() {
-  for (const name of Object.keys(views)) $(name).hidden = !token || view !== name;
+  for (const name of Object.keys(views)) $(name).hidden = !signedIn || view !== name;
   for (const button of document.querySelectorAll('[data-view]')) {
     if (button.dataset.view === view) button.setAttribute('aria-current','page');
     else button.removeAttribute('aria-current');
@@ -72,8 +81,8 @@ function layout() {
   $('page-title').textContent = views[view][0];
   $('page-description').textContent = views[view][1];
   document.title = views[view][0] + ' · Chatter';
-  $('signin').hidden = Boolean(token);
-  $('signout').hidden = !token;
+  $('signin').hidden = signedIn;
+  $('signout').hidden = !signedIn;
   $('inbox').classList.toggle('has-selection', Boolean(selected));
   $('back').hidden = !selected;
 }
@@ -99,11 +108,24 @@ function selectRun(id, writeUrl = true) {
 }
 function logout() {
   rendered.clear();
-  token = undefined; generation++; refreshId++; clearInterval(poll);
+  signedIn = false; generation++; refreshId++; clearInterval(poll);
   for (const id of ['runs','messages','tokens','run-detail','run-count']) $(id).replaceChildren();
   $('message').value = ''; $('device-label').value = ''; clearQuestion();
   selectRun(null);
   globalThis.google?.accounts.id.disableAutoSelect();
+}
+function startSession() {
+  signedIn = true; generation++; layout(); say('');
+  for (const id of ['enable','test','disable']) $(id).disabled = !registration || !config.vapidPublicKey || !('PushManager' in window);
+  refresh(); clearInterval(poll); poll = setInterval(refresh,10000);
+}
+async function restoreSession() {
+  if (signedIn || authPending || !config.googleClientId || config.missing?.length) return;
+  authPending = true;
+  try {
+    if (await sessionRequest()) startSession();
+  } catch (error) { say(error.message); }
+  finally { authPending = false; }
 }
 function badge(status) { return node('span', stateLabels[status] || status, 'badge ' + status); }
 function renderRuns(runs) {
@@ -168,7 +190,7 @@ function renderTokens(tokens) {
   if (!tokens.length) $('tokens').textContent = 'No CLI tokens yet.';
 }
 async function refresh() {
-  if (!token) return;
+  if (!signedIn) return;
   const request = ++refreshId;
   try {
     if (view === 'inbox') {
@@ -242,7 +264,10 @@ $('copy-token').onclick = async () => {
   catch { $('new-token').select(); say('Use your device’s copy command.'); }
 };
 $('dismiss-token').onclick = clearSecret;
-$('signout').onclick = logout;
+$('signout').onclick = () => action($('signout'), async () => {
+  await sessionRequest('DELETE');
+  logout();
+});
 $('back').onclick = () => {
   const previous = selected;
   selectRun(null);
@@ -251,14 +276,17 @@ $('back').onclick = () => {
 $('pair-shortcut').onclick = () => showView('settings');
 for (const button of document.querySelectorAll('[data-view]')) button.onclick = () => showView(button.dataset.view);
 layout();
+await restoreSession();
 const googleTimer = setInterval(() => {
   if (!globalThis.google || !config.googleClientId) return;
   clearInterval(googleTimer);
-  google.accounts.id.initialize({client_id:config.googleClientId, callback:response => {
-    if (token && token !== response.credential) logout();
-    token = response.credential; generation++; layout(); say('');
-    for (const id of ['enable','test','disable']) $(id).disabled = !registration || !config.vapidPublicKey || !('PushManager' in window);
-    refresh(); clearInterval(poll); poll = setInterval(refresh,10000);
+  google.accounts.id.initialize({client_id:config.googleClientId, callback:async response => {
+    if (authPending || signedIn || !response.credential) return;
+    authPending = true;
+    try {
+      if (await sessionRequest('POST', response.credential)) startSession();
+    } catch (error) { say(error.message); }
+    finally { authPending = false; }
   }});
   $('signin-help').hidden = true;
   google.accounts.id.renderButton($('google'), {theme:'outline',size:'large'});
@@ -286,3 +314,4 @@ $('test').onclick = async () => { try { await api('push/test', { method: 'POST' 
 $('disable').onclick = async () => { try { await api('subscription', { method: 'DELETE' }); const sub = await registration?.pushManager.getSubscription(); await sub?.unsubscribe(); say('Notifications disabled.'); } catch (error) { say(error.message); } };
 window.addEventListener('beforeinstallprompt', event => { event.preventDefault(); $('install').hidden = false; $('install').onclick = async () => { await event.prompt(); $('install').hidden = true; }; });
 window.addEventListener('offline', () => say('You’re offline. Reconnect to read or send messages.'));
+window.addEventListener('online', () => { if (signedIn) refresh(); else restoreSession(); });

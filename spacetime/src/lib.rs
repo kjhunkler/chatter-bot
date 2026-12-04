@@ -1,5 +1,6 @@
 use spacetimedb::{Identity, ReducerContext, Table};
 mod agent;
+mod session;
 #[spacetimedb::table(accessor = administrator)]
 pub struct Administrator { #[primary_key] identity: Identity }
 #[spacetimedb::table(accessor = message)]

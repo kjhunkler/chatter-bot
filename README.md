@@ -4,6 +4,8 @@ A PWA with a private inbox for your CLI agents, Google sign-in, Web Push, and a 
 
 ## Connect an agent in VS Code
 
+Share [the agent messaging instructions](AGENT_MESSAGING.md) with any agent that needs to reach you.
+
 1. Sign in to [Chatter](https://chatter-bot-t4di.onrender.com/). On the phone that should receive alerts, open **Settings** and enable notifications. On iPhone or iPad, add Chatter to your Home Screen first and enable notifications from the installed app.
 2. In **Settings**, create a CLI token with a label for the computer or workspace, such as `VS Code desktop`. Copy the token when it appears.
 3. In a terminal in this repository, run `npm link` once, then run `chatter pair` and paste the token into its prompt. You can also run `node bin/chatter.js pair` and use `node bin/chatter.js` in place of `chatter` in the examples. For a different deployment, use `chatter pair --url http://localhost:3000` or pass its HTTPS origin.
@@ -23,7 +25,7 @@ Pairing uses a 90-day, revocable CLI token for your private runs. It is saved in
 ## Local setup
 
 1. `npm ci` and copy `.env.example` to `.env`.
-2. Create a **Web application** OAuth client in Google Cloud. Configure the consent screen and test users if the app is in testing. Add `http://localhost:3000` and your production HTTPS origin to **Authorized JavaScript origins**. Set `GOOGLE_CLIENT_ID` (a public identifier). No Google client secret is needed: the server verifies Google ID tokens and their audience. Sign-in expires with the token; sign in again when prompted.
+2. Create a **Web application** OAuth client in Google Cloud. Configure the consent screen and test users if the app is in testing. Add `http://localhost:3000` and your production HTTPS origin to **Authorized JavaScript origins**. Set `GOOGLE_CLIENT_ID` (a public identifier). The server verifies Google ID tokens and creates a 30-day Chatter session in that browser or installed PWA. No Google client secret is needed.
 3. Install the SpacetimeDB 2.x CLI and Rust with target `wasm32-unknown-unknown`. From `spacetime/`, run `spacetime publish --server maincloud YOUR_DATABASE`. Set the database name and server URL in `.env`. Set `SPACETIMEDB_TOKEN` to the JWT for the **same identity that initially published the module** (obtain it with your CLI login/token tooling). Never expose this token to the browser. The init reducer records that identity; all reducers reject other senders. All tables are private; SQL reads require the database owner token. The module pins the Rust SDK to 2.17.0.
 4. Run `npx web-push generate-vapid-keys`. Put both keys in `.env` and set `VAPID_SUBJECT` to a real `mailto:` contact. Preserve these keys between deployments.
 5. `npm start`; open localhost:3000. `npm run check && npm test` validates the Node app. `cargo build --locked --release --target wasm32-unknown-unknown --manifest-path spacetime/Cargo.toml` validates the database module.
@@ -39,13 +41,13 @@ Publish the database module before deploying the Node server. The bridge adds pr
 - Sign in with a configured Google test account; post a message and reload. A second account should see the shared feed.
 - Enable notifications, then click **Send a test push**. This makes a server-to-push-service request, not a local-only notification. Subscriptions persist in SpacetimeDB. There is one subscription per account; enabling another device replaces it.
 - Test background delivery with the app minimized. HTTPS is required outside localhost. On iOS/iPadOS 16.4+, install to the Home Screen first. Browser/device policies may still affect delivery.
-- Turn notifications off to remove the stored subscription. Sign-out clears the browser token but does not revoke notification permission.
+- Turn notifications off to remove the stored subscription. Signing out ends the current Chatter session. Browser notification permission is managed separately.
 - Install the PWA and reopen offline: the shell loads; private API responses and Google credentials are never stored in the service-worker cache.
 - Create a CLI token, post a status, and run `chatter ask --wait`. Reply from the Agent inbox on your phone and confirm the waiting command prints the answer. In **Settings**, revoke the token and verify CLI requests stop working.
 
 ## Plan and boundaries
 
-Browser authentication uses in-memory Google tokens. Agent inboxes are account-scoped and the separate conversation feed is shared. Questions are durable and push delivery is best-effort. The bridge uses polling and per-process rate limits and supports one push subscription per account.
+Chatter stores browser sessions in SpacetimeDB and sends an HttpOnly session cookie. Sessions last 30 days from sign-in. Sign in again after expiry or if you clear site data. Agent inboxes are account-scoped and the separate conversation feed is shared. Questions are durable and push delivery is best-effort. The bridge uses polling and per-process rate limits and supports one push subscription per account.
 
 Live Google login, database persistence, and remote push require external account configuration and cannot be verified with placeholder credentials. Never commit `.env`, database tokens, deploy hooks, or VAPID private keys.
 
