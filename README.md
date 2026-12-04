@@ -1,6 +1,24 @@
 # Chatter
 
-A small PWA with Google sign-in, a shared SpacetimeDB message feed, and Web Push self-tests. Node 24 serves both API and app. The feed polls every 10 seconds; the shell works offline, but reading and writing messages requires a connection.
+A PWA with a private inbox for your CLI agents, Google sign-in, Web Push, and a separate shared message feed. Node 24 serves the API and app. The shell works offline. Agent runs and conversations require a connection.
+
+## Connect an agent in VS Code
+
+1. Sign in to [Chatter](https://chatter-bot-t4di.onrender.com/). On the phone that should receive alerts, open **Settings** and enable notifications. On iPhone or iPad, add Chatter to your Home Screen first and enable notifications from the installed app.
+2. In **Settings**, create a CLI token with a label for the computer or workspace, such as `VS Code desktop`. Copy the token when it appears.
+3. In a terminal in this repository, run `npm link` once, then run `chatter pair` and paste the token into its prompt. You can also run `node bin/chatter.js pair` and use `node bin/chatter.js` in place of `chatter` in the examples. For a different deployment, use `chatter pair --url http://localhost:3000` or pass its HTTPS origin.
+
+Give your agent a run ID it can reuse for that task. The CLI works from the VS Code terminal or from any agent that can invoke terminal commands.
+
+```text
+chatter status --run checkout-review --title "Checkout review" "Tests passed. Reviewing the diff."
+chatter ask --run checkout-review --wait "Keep the old route for one release?"
+chatter done --run checkout-review --link https://github.com/example/repo/pull/42 "Review complete"
+```
+
+A question appears in **Agent inbox** and attempts a push to your subscribed device. The push opens the run. Reply from the phone, and `ask --wait` prints your answer to stdout for the agent to read. It times out after 15 minutes by default. To resume waiting after a timeout or restart, use `chatter wait --run <id> --question <uuid>` with the question ID the CLI printed. `--timeout` takes seconds. Use a new run ID for the next task. Status updates and completion summaries stay in the inbox.
+
+Pairing uses a 90-day, revocable CLI token for your private runs. It is saved in your OS user profile. For unattended workflows, provide `CHATTER_TOKEN` through the runner’s secret store and optionally set `CHATTER_URL`. Revoke a lost token in **Settings**. `chatter unpair` removes its local copy. Phone replies are text for the agent to read and do not grant terminal permissions. Only the latest device subscribed to each account receives push notifications.
 
 ## Local setup
 
@@ -12,9 +30,9 @@ A small PWA with Google sign-in, a shared SpacetimeDB message feed, and Web Push
 
 ## Deploy through GitHub Actions
 
-The supplied hosting option is Render (requires a Render account and a paid Starter service; nothing has been purchased). Create a Blueprint from `render.yaml`, or create a Docker web service pointing to this repo. Configure the environment variables above and disable automatic deploys so Actions controls releases. Add the service's secret deploy hook URL as the GitHub **production environment** secret `DEPLOY_HOOK_URL`. Main pushes run Node tests, compile the database module, build the Docker image, then invoke the deploy hook. The hook queues a deployment; verify completion in Render. Without the secret the workflow explicitly fails the deploy step.
+The supplied hosting option is Render. `render.yaml` specifies a paid Starter Blueprint. For testing, you can also create a free Docker web service pointing to this repo, as the current Chatter deployment does. Configure the environment variables above and disable automatic deploys so Actions controls releases. Add the service's secret deploy hook URL as the GitHub **production environment** secret `DEPLOY_HOOK_URL`. Main pushes run Node tests, compile the database module, build the Docker image, then invoke the deploy hook. The hook queues a deployment. Verify completion in Render.
 
-Publish the database module once before enabling the app. Database schema deployment is intentionally manual in this starter; the workflow compiles it but does not migrate an existing production database. Subsequent schema updates need a compatibility review and explicit publish. The Node service can also run on any Docker host; replace the deploy step to match that provider. GitHub Pages alone cannot run this backend.
+Publish the database module before deploying the Node server. The bridge adds private run, event, and CLI token tables to the existing database. Apply the compatible module update without clearing data. The workflow compiles the module, while schema publishing is a separate step. The Node service can also run on any Docker host with a matching deploy step.
 
 ## Test the real integrations
 
@@ -23,10 +41,11 @@ Publish the database module once before enabling the app. Database schema deploy
 - Test background delivery with the app minimized. HTTPS is required outside localhost. On iOS/iPadOS 16.4+, install to the Home Screen first. Browser/device policies may still affect delivery.
 - Turn notifications off to remove the stored subscription. Sign-out clears the browser token but does not revoke notification permission.
 - Install the PWA and reopen offline: the shell loads; private API responses and Google credentials are never stored in the service-worker cache.
+- Create a CLI token, post a status, and run `chatter ask --wait`. Reply from the Agent inbox on your phone and confirm the waiting command prints the answer. In **Settings**, revoke the token and verify CLI requests stop working.
 
 ## Plan and boundaries
 
-This is a test foundation: shared feed, memory-only Google tokens, owner-only database access through the backend, installable shell, and manual self-test pushes. There is no automatic message fan-out, per-room authorization, durable push queue, or offline message outbox. Add those after validating sign-in and delivery on target devices. Before larger usage, replace full-table polling with bounded queries or authenticated realtime subscriptions, add per-user quotas and session handling, and introduce multiple-device subscription management. Rate limits currently use per-process memory. Avoid trusting forwarded IP headers unless proxy topology is explicitly configured.
+Browser authentication uses in-memory Google tokens. Agent inboxes are account-scoped and the separate conversation feed is shared. Questions are durable and push delivery is best-effort. The bridge uses polling and per-process rate limits and supports one push subscription per account.
 
 Live Google login, database persistence, and remote push require external account configuration and cannot be verified with placeholder credentials. Never commit `.env`, database tokens, deploy hooks, or VAPID private keys.
 

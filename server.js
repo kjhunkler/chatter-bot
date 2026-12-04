@@ -3,6 +3,7 @@ import { OAuth2Client } from 'google-auth-library';
 import webpush from 'web-push';
 import { rateLimit } from 'express-rate-limit';
 import { fileURLToPath } from 'node:url';
+import { agentRoutes } from './agent.js';
 const app = express();
 const env = process.env;
 const google = new OAuth2Client(env.GOOGLE_CLIENT_ID);
@@ -12,7 +13,7 @@ const pushReady = ['VAPID_PUBLIC_KEY', 'VAPID_PRIVATE_KEY', 'VAPID_SUBJECT'].eve
 if (pushReady) webpush.setVapidDetails(env.VAPID_SUBJECT, env.VAPID_PUBLIC_KEY, env.VAPID_PRIVATE_KEY);
 app.disable('x-powered-by');
 app.use(express.json({ limit: '16kb' }));
-app.use('/api', rateLimit({ windowMs: 60000, limit: 90 }));
+app.use('/api', rateLimit({ windowMs: 60000, limit: 90, skip: req => req.path.startsWith('/agent-cli/') }));
 app.use((req, res, next) => {
   res.set('X-Content-Type-Options', 'nosniff');
   res.set('Referrer-Policy', 'strict-origin-when-cross-origin');
@@ -21,8 +22,11 @@ app.use((req, res, next) => {
 });
 app.get('/api/config', (req, res) => res.json({ googleClientId: env.GOOGLE_CLIENT_ID || '', vapidPublicKey: pushReady ? env.VAPID_PUBLIC_KEY : '', missing }));
 app.get('/healthz', (req, res) => res.json({ ok: true }));
-app.use('/api', async (req, res, next) => {
+function requireSetup(req, res, next) {
   if (missing.length) return res.status(503).json({ error: 'Server setup is incomplete. See the setup guide.' });
+  next();
+}
+async function requireGoogle(req, res, next) {
   try {
     const token = req.headers.authorization?.match(/^Bearer (.+)$/)?.[1];
     if (!token) throw new Error('Missing token');
@@ -32,18 +36,48 @@ app.use('/api', async (req, res, next) => {
     req.user = { id: user.sub, name: user.name || 'Member' };
     next();
   } catch { res.status(401).json({ error: 'Please sign in with Google again.' }); }
-});
+}
 async function db(path, body, type = 'application/json') {
   const url = `${env.SPACETIMEDB_URL.replace(/\/$/, '')}/v1/database/${encodeURIComponent(env.SPACETIMEDB_DATABASE)}/${path}`;
   const response = await fetch(url, { method: 'POST', headers: { Authorization: `Bearer ${env.SPACETIMEDB_TOKEN}`, 'Content-Type': type }, body, signal: AbortSignal.timeout(15000) });
-  if (!response.ok) throw new Error(`Database request failed (${response.status})`);
-  return response.text();
+  const result = await response.text();
+  if (!response.ok) {
+    const error = new Error(`Database request failed (${response.status})`);
+    error.details = result;
+    throw error;
+  }
+  return result;
 }
 async function rows(query) {
   const result = JSON.parse(await db('sql', query, 'text/plain'));
   return result[0]?.rows || [];
 }
 const reduce = (name, args) => db(`call/${name}`, JSON.stringify(args));
+async function findPushSubscription(userId) {
+  const id = userId.replaceAll("'", "''");
+  const [entry] = await rows(`SELECT subscription FROM push_subscription WHERE user_id = '${id}'`);
+  return entry?.[0];
+}
+
+async function notifyQuestion(userId, runId) {
+  if (!pushReady) return 'unavailable';
+  try {
+    const subscription = await findPushSubscription(userId);
+    if (!subscription) return 'unavailable';
+    const payload = { title: 'Chatter', body: 'An agent is waiting for your reply.', url: `/?run=${encodeURIComponent(runId)}` };
+    await webpush.sendNotification(JSON.parse(subscription), JSON.stringify(payload), { TTL: 300, timeout: 7000 });
+    return 'sent';
+  } catch (error) {
+    console.error('Agent question push failed', error.statusCode || error.code || error.name);
+    return 'failed';
+  }
+}
+
+const agent = agentRoutes({ rows, reduce, notifyQuestion });
+app.use('/api/agent-cli', requireSetup, agent.cli);
+app.use('/api/agent', requireSetup, requireGoogle, agent.phone);
+app.use('/api', requireSetup, requireGoogle);
+
 app.get('/api/messages', async (req, res) => {
   const data = await rows('SELECT * FROM message');
   res.json(data.slice(-100).map(([id, userId, name, text, createdAt]) => ({ id, userId, name, text, createdAt })).reverse());
@@ -77,11 +111,10 @@ app.delete('/api/subscription', async (req, res) => {
 });
 app.post('/api/push/test', rateLimit({ windowMs: 60000, limit: 3 }), async (req, res) => {
   if (!pushReady) return res.status(503).json({ error: 'Push is not configured.' });
-  const subscriptions = await rows('SELECT * FROM push_subscription');
-  const entry = subscriptions.find(([userId]) => userId === req.user.id);
-  if (!entry) return res.status(409).json({ error: 'Enable notifications first.' });
+  const subscription = await findPushSubscription(req.user.id);
+  if (!subscription) return res.status(409).json({ error: 'Enable notifications first.' });
   try {
-    await webpush.sendNotification(JSON.parse(entry[1]), JSON.stringify({ title: 'Hello from Chatter', body: 'Your push notifications are working.', url: '/' }), { TTL: 60 });
+    await webpush.sendNotification(JSON.parse(subscription), JSON.stringify({ title: 'Hello from Chatter', body: 'Your push notifications are working.', url: '/' }), { TTL: 60 });
     res.json({ ok: true });
   } catch (error) {
     if ([404, 410].includes(error.statusCode)) { await reduce('remove_subscription', [req.user.id]); return res.status(410).json({ error: 'Subscription expired. Enable notifications again.' }); }

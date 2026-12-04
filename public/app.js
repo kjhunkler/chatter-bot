@@ -1,52 +1,276 @@
 const $ = id => document.getElementById(id);
-let token, poll, registration;
 const say = message => { $('status').textContent = message; };
-const config = await fetch('/api/config').then(r => r.json()).catch(() => { say('You’re offline. Reconnect to sign in.'); return { missing: [], googleClientId: '', vapidPublicKey: '' }; });
-if (config.missing.length) say(`Setup needed: ${config.missing.join(', ')}. See README.md.`);
-if ('serviceWorker' in navigator) registration = await navigator.serviceWorker.register('/sw.js');
+const node = (tag, text, className) => {
+  const element = document.createElement(tag);
+  element.textContent = text;
+  if (className) element.className = className;
+  return element;
+};
+const time = value => new Date(Number(value)).toLocaleString(undefined, {dateStyle:'short', timeStyle:'short'});
+const views = {
+  inbox: ['Agent inbox', 'Follow private runs and answer your agent from here.'],
+  feed: ['Shared feed', 'Messages from everyone in this workspace.'],
+  settings: ['Settings', 'Manage CLI pairing and notifications.']
+};
+const stateLabels = {waiting:'Needs reply', active:'Active', done:'Done'};
+const eventLabels = {question:'Agent question', reply:'Your reply', done:'Run completed', status:'Agent update'};
+let view = 'inbox', selected = new URL(location.href).searchParams.get('run'), question, token, poll, registration;
+let generation = 0, refreshId = 0;
+const rendered = new Map();
+function changed(key, data) {
+  const signature = JSON.stringify(data);
+  if (rendered.get(key) === signature) return false;
+  rendered.set(key, signature);
+  return true;
+}
+function restoreFocus(container, key) {
+  if (!key) return;
+  const button = Array.from(container.querySelectorAll('button')).find(item => item.dataset.key === key);
+  button?.focus({preventScroll:true});
+}
+const config = await fetch('/api/config').then(r => r.json()).catch(() => {
+  say('You’re offline. Reconnect to sign in.'); return {missing:[]};
+});
+if (config.missing?.length) say('Setup needed: ' + config.missing.join(', '));
+if ('serviceWorker' in navigator) {
+  try { registration = await navigator.serviceWorker.register('/sw.js'); } catch { say('Push notifications are unavailable in this browser.'); }
+  navigator.serviceWorker.addEventListener('message', ({data}) => {
+    if (data?.type === 'open-run' && typeof data.runId === 'string') selectRun(data.runId);
+  });
+}
 async function api(path, options = {}) {
-  const response = await fetch(`/api/${path}`, { ...options, headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' } });
-  const data = await response.json();
-  if (!response.ok) { if (response.status === 401) logout(); throw new Error(data.error); }
+  const session = token;
+  const response = await fetch('/api/' + path, {...options, headers:{Authorization:'Bearer ' + session, 'Content-Type':'application/json'}});
+  const data = await response.json().catch(() => ({}));
+  if (!session || session !== token) throw new Error('Session changed.');
+  if (!response.ok) {
+    if (response.status === 401) {
+      const runId = selected;
+      logout();
+      if (runId) selectRun(runId);
+      say('Your session expired. Sign in to continue.');
+    }
+    throw new Error(data.error || 'Request failed.');
+  }
   return data;
 }
-async function refresh() {
-  try {
-    const messages = await api('messages');
-    $('messages').replaceChildren();
-    if (!messages.length) $('messages').textContent = 'No messages yet. Be the first to say hello.';
-    for (const message of messages) {
-      const article = document.createElement('article');
-      const heading = document.createElement('strong'); heading.textContent = message.name;
-      const time = document.createElement('time'); time.textContent = new Date(Number(message.createdAt)).toLocaleString();
-      const body = document.createElement('p'); body.textContent = message.text;
-      article.append(heading, time, body); $('messages').append(article);
-    }
-    $('connection').textContent = 'Connected';
-  } catch (error) { $('connection').textContent = 'Disconnected'; say(error.message); }
+function clearSecret() {
+  $('new-token').value = '';
+  $('secret').hidden = true;
+}
+function clearQuestion() {
+  question = undefined;
+  $('reply').value = '';
+  $('reply-form').hidden = true;
+}
+function layout() {
+  for (const name of Object.keys(views)) $(name).hidden = !token || view !== name;
+  for (const button of document.querySelectorAll('[data-view]')) {
+    if (button.dataset.view === view) button.setAttribute('aria-current','page');
+    else button.removeAttribute('aria-current');
+  }
+  $('page-title').textContent = views[view][0];
+  $('page-description').textContent = views[view][1];
+  document.title = views[view][0] + ' · Chatter';
+  $('signin').hidden = Boolean(token);
+  $('signout').hidden = !token;
+  $('inbox').classList.toggle('has-selection', Boolean(selected));
+  $('back').hidden = !selected;
+}
+function showView(name) {
+  view = name;
+  clearSecret();
+  say('');
+  layout();
+  refresh();
+}
+function selectRun(id, writeUrl = true) {
+  if (selected !== id) clearQuestion();
+  rendered.delete('detail');
+  selected = id;
+  if (writeUrl) {
+    const url = new URL(location.href);
+    if (id) url.searchParams.set('run', id);
+    else url.searchParams.delete('run');
+    history.replaceState(null, '', url);
+  }
+  $('run-detail').textContent = id ? 'Loading run…' : 'Select a run to see its timeline.';
+  showView('inbox');
 }
 function logout() {
-  token = undefined; clearInterval(poll); $('signin').hidden = false; $('composer').hidden = true; $('account').hidden = true;
-  for (const id of ['enable', 'test', 'disable']) $(id).disabled = true;
-  $('messages').replaceChildren(); $('connection').textContent = 'Signed out';
+  rendered.clear();
+  token = undefined; generation++; refreshId++; clearInterval(poll);
+  for (const id of ['runs','messages','tokens','run-detail','run-count']) $(id).replaceChildren();
+  $('message').value = ''; $('device-label').value = ''; clearQuestion();
+  selectRun(null);
   globalThis.google?.accounts.id.disableAutoSelect();
 }
+function badge(status) { return node('span', stateLabels[status] || status, 'badge ' + status); }
+function renderRuns(runs) {
+  if (!changed('runs', [selected,runs])) return;
+  const focusKey = $('runs').contains(document.activeElement) ? document.activeElement.dataset.key : null;
+  $('run-count').textContent = runs.length;
+  $('no-runs').hidden = runs.length !== 0;
+  $('runs').replaceChildren(...runs.map(run => {
+    const button = node('button','','run-row');
+    button.dataset.key = run.id;
+    if (run.id === selected) button.setAttribute('aria-current','true');
+    const meta = node('span','','meta');
+    meta.append(badge(run.status), node('time',time(run.updatedAt)));
+    button.append(node('strong', run.title || run.id), node('span',run.latestText || '', 'preview'), meta);
+    button.onclick = () => {
+      selectRun(run.id);
+      if (matchMedia('(max-width:759px)').matches) $('back').focus();
+    };
+    return button;
+  }));
+  restoreFocus($('runs'), focusKey);
+}
+function renderDetail({run,events}) {
+  if (!changed('detail', [run,events])) return;
+  const heading = node('h2',run.title || run.id);
+  const meta = node('p',''); meta.append(badge(run.status), node('span',run.id,'meta'));
+  const items = events.map(event => {
+    const article = node('article','','event');
+    article.append(node('strong',eventLabels[event.kind] || 'Update'), node('time',time(event.createdAt)), node('p',event.text || ''));
+    if (event.url) {
+      try {
+        const url = new URL(event.url);
+        if (['http:','https:'].includes(url.protocol)) {
+          const link = node('a','Open link ↗'); link.href = url.href; link.target = '_blank'; link.rel = 'noopener noreferrer';
+          article.append(link);
+        }
+      } catch {}
+    }
+    return article;
+  });
+  $('run-detail').replaceChildren(heading, meta, node('h3','Timeline'), ...items);
+  if (question !== run.pendingQuestionId) clearQuestion();
+  question = run.pendingQuestionId;
+  $('reply-form').hidden = !question;
+}
+function renderTokens(tokens) {
+  if (!changed('tokens',tokens)) return;
+  const focusKey = $('tokens').contains(document.activeElement) ? document.activeElement.dataset.key : null;
+  $('tokens').replaceChildren(...tokens.map(item => {
+    const row = node('div','','token-row');
+    const revoke = node('button','Revoke');
+    revoke.dataset.key = item.id;
+    revoke.setAttribute('aria-label','Revoke token for ' + item.label);
+    revoke.onclick = () => action(revoke, async () => {
+      await api('agent/tokens/' + encodeURIComponent(item.id), {method:'DELETE'});
+      clearSecret(); await refresh(); say('Token revoked.');
+    });
+    row.append(node('strong',item.label),node('p','Expires ' + time(item.expiresAt),'meta'),revoke);
+    return row;
+  }));
+  restoreFocus($('tokens'), focusKey);
+  if (!tokens.length) $('tokens').textContent = 'No CLI tokens yet.';
+}
+async function refresh() {
+  if (!token) return;
+  const request = ++refreshId;
+  try {
+    if (view === 'inbox') {
+      const list = await api('agent/runs');
+      if (request !== refreshId) return;
+      renderRuns(list.runs);
+      if (selected) {
+        const detail = await api('agent/runs/' + encodeURIComponent(selected));
+        if (request === refreshId) renderDetail(detail);
+      } else $('run-detail').textContent = 'Select a run to see its timeline.';
+    } else if (view === 'feed') {
+      const messages = await api('messages');
+      if (request !== refreshId) return;
+      if (!changed('feed', messages)) return;
+      $('messages').replaceChildren(...messages.map(message => {
+        const row = node('article','','feed-message');
+        row.append(node('strong',message.name), node('time',time(message.createdAt)), node('p',message.text));
+        return row;
+      }));
+      if (!messages.length) $('messages').textContent = 'No shared messages yet.';
+    } else {
+      const result = await api('agent/tokens');
+      if (request === refreshId) renderTokens(result.tokens);
+    }
+  } catch (error) {
+    if (request === refreshId) {
+      say(error.message);
+      if (view === 'inbox' && selected && $('run-detail').textContent === 'Loading run…') $('run-detail').textContent = 'Run unavailable.';
+    }
+  }
+}
+async function action(button, handler) {
+  const session = generation;
+  button.disabled = true;
+  try { await handler(); } catch (error) { if (generation === session) say(error.message); }
+  finally { button.disabled = false; }
+}
+function form(id, handler) {
+  $(id).onsubmit = event => {
+    event.preventDefault();
+    action(event.currentTarget.querySelector('button[type=submit]'), handler);
+  };
+}
+form('reply-form', async () => {
+  const runId = selected, questionId = question, text = $('reply').value.trim();
+  if (!text || !questionId) return;
+  try {
+    await api('agent/runs/' + encodeURIComponent(runId) + '/reply', {method:'POST',body:JSON.stringify({questionId,text})});
+    if (selected === runId && question === questionId) { rendered.delete('detail'); clearQuestion(); }
+    say('Reply sent.');
+  } finally { await refresh(); }
+});
+form('composer', async () => {
+  const text = $('message').value.trim();
+  if (!text) return;
+  await api('messages',{method:'POST',body:JSON.stringify({text})});
+  $('message').value = ''; await refresh(); say('Message sent.');
+});
+form('pair-form', async () => {
+  const label = $('device-label').value.trim();
+  if (!label) return;
+  clearSecret();
+  const item = await api('agent/tokens',{method:'POST',body:JSON.stringify({label})});
+  if (view === 'settings') {
+    $('new-token').value = item.token; $('secret').hidden = false; $('device-label').value = '';
+  }
+  await refresh();
+});
+$('copy-token').onclick = async () => {
+  try { await navigator.clipboard.writeText($('new-token').value); say('Token copied.'); }
+  catch { $('new-token').select(); say('Use your device’s copy command.'); }
+};
+$('dismiss-token').onclick = clearSecret;
 $('signout').onclick = logout;
+$('back').onclick = () => {
+  const previous = selected;
+  selectRun(null);
+  restoreFocus($('runs'), previous);
+};
+$('pair-shortcut').onclick = () => showView('settings');
+for (const button of document.querySelectorAll('[data-view]')) button.onclick = () => showView(button.dataset.view);
+layout();
 const googleTimer = setInterval(() => {
   if (!globalThis.google || !config.googleClientId) return;
   clearInterval(googleTimer);
-  google.accounts.id.initialize({ client_id: config.googleClientId, callback: async response => {
-    token = response.credential; $('signin').hidden = true; $('composer').hidden = false; $('account').hidden = false; $('name').textContent = 'Signed in with Google';
-    for (const id of ['enable', 'test', 'disable']) $(id).disabled = !config.vapidPublicKey || !('PushManager' in window);
-    say('Welcome to Chatter.'); await refresh(); clearInterval(poll); if (token) poll = setInterval(refresh, 10000);
-  } });
-  google.accounts.id.renderButton($('google'), { theme: 'outline', size: 'large' });
+  google.accounts.id.initialize({client_id:config.googleClientId, callback:response => {
+    if (token && token !== response.credential) logout();
+    token = response.credential; generation++; layout(); say('');
+    for (const id of ['enable','test','disable']) $(id).disabled = !registration || !config.vapidPublicKey || !('PushManager' in window);
+    refresh(); clearInterval(poll); poll = setInterval(refresh,10000);
+  }});
+  $('signin-help').hidden = true;
+  google.accounts.id.renderButton($('google'), {theme:'outline',size:'large'});
 }, 200);
-setTimeout(() => clearInterval(googleTimer), 30000);
-$('composer').onsubmit = async event => {
-  event.preventDefault(); const button = event.target.querySelector('button'); button.disabled = true;
-  try { await api('messages', { method: 'POST', body: JSON.stringify({ text: $('message').value }) }); $('message').value = ''; await refresh(); say('Message sent.'); } catch (error) { say(error.message); } finally { button.disabled = false; }
-};
+if (!config.googleClientId) {
+  clearInterval(googleTimer);
+  $('signin-help').textContent = 'Google sign-in is unavailable.';
+} else {
+  setTimeout(() => {
+    if (!$('signin-help').hidden) $('signin-help').textContent = 'Google sign-in is taking longer than usual. Check your connection and reload.';
+  }, 10000);
+}
 $('enable').onclick = async () => {
   try {
     if (!registration) throw new Error('Service worker is unavailable.');

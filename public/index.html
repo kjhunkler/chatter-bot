@@ -1,1 +1,38 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#163b32"><meta name="description" content="A small place for conversations that stay with you."><link rel="manifest" href="/manifest.webmanifest"><link rel="icon" href="/icon.svg"><link rel="stylesheet" href="/style.css"><title>Chatter · A little more connected</title><script src="https://accounts.google.com/gsi/client" async defer></script><script src="/app.js" type="module"></script></head><body><header><a class="brand" href="/">◒ chatter<span>THE CONVERSATION STARTS HERE</span></a><button id="install" hidden>Install app ↗</button></header><main><section class="intro"><p class="eyebrow">A SMALL SPACE. REAL CONVERSATIONS.</p><h1>A little more<br><em>connected.</em></h1><p>Drop a thought. Share an update. Keep the conversation close, wherever you are.</p><div class="tags"><span>↗ Installable</span><span>◉ Google sign-in</span><span>✳ Push ready</span></div></section><div class="workspace"><section class="card feed"><div class="section-heading"><div><p class="eyebrow">THE SHARED SPACE</p><h2>Your conversation</h2></div><span id="connection" class="badge">Not connected</span></div><div id="signin"><h3>Come on in.</h3><p>Sign in with Google to join the conversation.</p><div id="google"></div></div><div id="account" hidden><span id="name"></span><button id="signout">Sign out</button></div><form id="composer" hidden><label for="message">What’s on your mind?</label><textarea id="message" maxlength="1000" required placeholder="Start with a hello…"></textarea><button type="submit">Send message ↗</button></form><div id="messages"><div class="empty">◌<h3>Room for a new thought.</h3><p>Your shared messages will appear here after you sign in.</p></div></div></section><aside><section class="card"><p class="eyebrow">STAY IN THE LOOP</p><h2>A gentle heads-up.</h2><p>Enable push notifications on this device, then send yourself a test.</p><button id="enable" disabled>Enable notifications</button><button id="test" disabled>Send a test push ↗</button><button id="disable" disabled>Turn notifications off</button><small>On iPhone or iPad, add Chatter to your Home Screen first. One device per account in this starter.</small></section><section class="note"><span>01 / BUILT TO GO WITH YOU</span><h3>A home on your home screen.</h3><p>Install Chatter from your browser for a focused, app-like experience.</p></section></aside></div><p id="status" role="status" aria-live="polite"></p></main><footer>CHATTER <span>A simple start to something good.</span></footer></body></html>
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#163b32"><meta name="description" content="Follow your agent runs and reply from your phone.">
+  <link rel="manifest" href="/manifest.webmanifest"><link rel="icon" href="/icon.svg"><link rel="stylesheet" href="/style.css">
+  <title>Agent inbox · Chatter</title><script src="https://accounts.google.com/gsi/client" async defer></script><script src="/app.js" type="module"></script>
+</head>
+<body>
+<header><div class="bar"><a class="brand" href="/"><img src="/icon.svg" alt="">chatter</a><div class="actions"><button id="install" hidden>Install app</button><button id="signout" hidden>Sign out</button></div></div></header>
+<main>
+<nav aria-label="Workspace"><button data-view="inbox" aria-current="page">Agent inbox</button><button data-view="feed">Shared feed</button><button data-view="settings">Settings</button></nav>
+<h1 id="page-title">Agent inbox</h1>
+<p id="page-description">Follow private runs and answer your agent from here.</p>
+<div id="signin" class="card"><h2>Sign in to Chatter</h2><p>Use your Google account to open your workspace.</p><div id="google"></div><p id="signin-help">Loading Google sign-in…</p></div>
+<p id="status" role="status"></p>
+<section id="inbox" aria-label="Agent inbox" class="panel" hidden>
+  <div class="split">
+    <section class="card run-card"><div class="heading"><h2>Runs</h2><span id="run-count" class="count"></span></div>
+      <div id="runs"></div><div id="no-runs" hidden><p>No runs yet. Pair your CLI to start one.</p><button id="pair-shortcut">Pair CLI</button></div>
+    </section>
+    <section class="card detail"><button id="back" hidden>← All runs</button><div id="run-detail"></div>
+      <form id="reply-form" hidden><label for="reply">Your reply</label><textarea id="reply" required maxlength="2000" rows="3"></textarea><button class="primary" type="submit">Send reply</button></form>
+    </section>
+  </div>
+</section>
+<section id="feed" aria-label="Shared feed" class="card panel" hidden>
+  <h2>Your conversation</h2><form id="composer"><label for="message">Message everyone</label><textarea id="message" required maxlength="1000" rows="3"></textarea><button class="primary" type="submit">Send message</button></form><div id="messages"></div>
+</section>
+<section id="settings" aria-label="Settings" class="panel" hidden><div class="settings-grid">
+  <section class="card"><h2>CLI pairing</h2><p>Create a token, then run <code>chatter pair</code> on your computer and paste it at the prompt.</p>
+    <form id="pair-form"><label for="device-label">Device name</label><input id="device-label" maxlength="80" required placeholder="Work laptop"><button class="primary" type="submit">Create pairing token</button></form>
+    <div id="secret" hidden><label for="new-token">One-time token · copy it now</label><input id="new-token" readonly autocomplete="off" spellcheck="false"><div class="actions"><button id="copy-token">Copy token</button><button id="dismiss-token">Hide token</button></div></div>
+    <h3>Paired credentials</h3><div id="tokens"></div>
+  </section>
+  <section class="card"><h2>Push notifications</h2><p>Receive questions from agents on this device. Chatter sends pushes to the last device you enabled. On iPhone or iPad, add Chatter to your Home Screen first.</p><div class="stack"><button id="enable">Enable notifications</button><button id="test">Send a test push</button><button id="disable">Turn notifications off</button></div></section>
+</div></section>
+</main></body></html>
