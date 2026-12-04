@@ -63,6 +63,7 @@ app.post('/api/subscription', async (req, res) => {
   if (endpoint.protocol !== 'https:' || endpoint.port) return res.status(400).json({ error: 'The push service must use HTTPS on its default port.' });
   if (!subscription.keys?.p256dh || !subscription.keys?.auth) return res.status(400).json({ error: 'The browser did not provide Web Push encryption keys.' });
   const allowed = endpoint.hostname === 'fcm.googleapis.com'
+    || endpoint.hostname === 'jmt17.google.com'
     || endpoint.hostname.endsWith('.push.services.mozilla.com')
     || endpoint.hostname.endsWith('.push.apple.com')
     || endpoint.hostname.endsWith('.notify.windows.com');
