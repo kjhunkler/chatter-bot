@@ -1,0 +1,22 @@
+services:
+  - type: web
+    name: chatter-bot
+    runtime: docker
+    plan: starter
+    autoDeployTrigger: off
+    healthCheckPath: /healthz
+    envVars:
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: SPACETIMEDB_URL
+        value: https://maincloud.spacetimedb.com
+      - key: SPACETIMEDB_DATABASE
+        sync: false
+      - key: SPACETIMEDB_TOKEN
+        sync: false
+      - key: VAPID_SUBJECT
+        sync: false
+      - key: VAPID_PUBLIC_KEY
+        sync: false
+      - key: VAPID_PRIVATE_KEY
+        sync: false
