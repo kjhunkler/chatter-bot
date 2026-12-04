@@ -60,7 +60,10 @@ app.post('/api/subscription', async (req, res) => {
   // Only accept known push providers: web-push performs server-side network requests.
   let endpoint;
   try { endpoint = new URL(subscription.endpoint); } catch { return res.status(400).json({ error: 'Invalid subscription' }); }
-  const allowed = endpoint.hostname === 'fcm.googleapis.com' || endpoint.hostname.endsWith('.push.services.mozilla.com') || endpoint.hostname === 'updates.push.services.mozilla.com' || endpoint.hostname.endsWith('.push.apple.com') || endpoint.hostname === 'web.push.apple.com';
+  const allowed = endpoint.hostname === 'fcm.googleapis.com'
+    || endpoint.hostname.endsWith('.push.services.mozilla.com')
+    || endpoint.hostname.endsWith('.push.apple.com')
+    || endpoint.hostname.endsWith('.notify.windows.com');
   if (endpoint.protocol !== 'https:' || endpoint.port || !allowed || !subscription.keys?.p256dh || !subscription.keys?.auth) return res.status(400).json({ error: 'Unsupported push subscription' });
   await reduce('save_subscription', [req.user.id, JSON.stringify(subscription)]);
   res.json({ ok: true });
