@@ -9,7 +9,6 @@ const node = (tag, text, className) => {
 const time = value => new Date(Number(value)).toLocaleString(undefined, {dateStyle:'short', timeStyle:'short'});
 const views = {
   inbox: ['Agent inbox', 'Follow private runs and answer your agent from here.'],
-  feed: ['Shared feed', 'Messages from everyone in this workspace.'],
   settings: ['Settings', 'Manage CLI pairing and notifications.']
 };
 const stateLabels = {waiting:'Needs reply', active:'Active', done:'Done'};
@@ -109,8 +108,8 @@ function selectRun(id, writeUrl = true) {
 function logout() {
   rendered.clear();
   signedIn = false; generation++; refreshId++; clearInterval(poll);
-  for (const id of ['runs','messages','tokens','run-detail','run-count']) $(id).replaceChildren();
-  $('message').value = ''; $('device-label').value = ''; clearQuestion();
+  for (const id of ['runs','tokens','run-detail','run-count']) $(id).replaceChildren();
+  $('device-label').value = ''; clearQuestion();
   selectRun(null);
   globalThis.google?.accounts.id.disableAutoSelect();
 }
@@ -201,16 +200,6 @@ async function refresh() {
         const detail = await api('agent/runs/' + encodeURIComponent(selected));
         if (request === refreshId) renderDetail(detail);
       } else $('run-detail').textContent = 'Select a run to see its timeline.';
-    } else if (view === 'feed') {
-      const messages = await api('messages');
-      if (request !== refreshId) return;
-      if (!changed('feed', messages)) return;
-      $('messages').replaceChildren(...messages.map(message => {
-        const row = node('article','','feed-message');
-        row.append(node('strong',message.name), node('time',time(message.createdAt)), node('p',message.text));
-        return row;
-      }));
-      if (!messages.length) $('messages').textContent = 'No shared messages yet.';
     } else {
       const result = await api('agent/tokens');
       if (request === refreshId) renderTokens(result.tokens);
@@ -242,12 +231,6 @@ form('reply-form', async () => {
     if (selected === runId && question === questionId) { rendered.delete('detail'); clearQuestion(); }
     say('Reply sent.');
   } finally { await refresh(); }
-});
-form('composer', async () => {
-  const text = $('message').value.trim();
-  if (!text) return;
-  await api('messages',{method:'POST',body:JSON.stringify({text})});
-  $('message').value = ''; await refresh(); say('Message sent.');
 });
 form('pair-form', async () => {
   const label = $('device-label').value.trim();
@@ -313,5 +296,5 @@ $('enable').onclick = async () => {
 $('test').onclick = async () => { try { await api('push/test', { method: 'POST' }); say('Test push sent.'); } catch (error) { say(error.message); } };
 $('disable').onclick = async () => { try { await api('subscription', { method: 'DELETE' }); const sub = await registration?.pushManager.getSubscription(); await sub?.unsubscribe(); say('Notifications disabled.'); } catch (error) { say(error.message); } };
 window.addEventListener('beforeinstallprompt', event => { event.preventDefault(); $('install').hidden = false; $('install').onclick = async () => { await event.prompt(); $('install').hidden = true; }; });
-window.addEventListener('offline', () => say('You’re offline. Reconnect to read or send messages.'));
+window.addEventListener('offline', () => say('You’re offline. Reconnect to read or reply.'));
 window.addEventListener('online', () => { if (signedIn) refresh(); else restoreSession(); });

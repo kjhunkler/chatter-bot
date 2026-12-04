@@ -78,16 +78,6 @@ app.use('/api/auth', requireSetup, sessions.auth);
 app.use('/api/agent', requireSetup, sessions.authenticate, agent.phone);
 app.use('/api', requireSetup, sessions.authenticate);
 
-app.get('/api/messages', async (req, res) => {
-  const data = await rows('SELECT * FROM message');
-  res.json(data.slice(-100).map(([id, userId, name, text, createdAt]) => ({ id, userId, name, text, createdAt })).reverse());
-});
-app.post('/api/messages', async (req, res) => {
-  const text = typeof req.body.text === 'string' ? req.body.text.trim() : '';
-  if (typeof text !== 'string' || !text.length || text.length > 1000) return res.status(400).json({ error: 'Write a message between 1 and 1,000 characters.' });
-  await reduce('send_message', [req.user.id, req.user.name, text, Date.now().toString()]);
-  res.status(201).json({ ok: true });
-});
 app.post('/api/subscription', async (req, res) => {
   if (!pushReady) return res.status(503).json({ error: 'Push keys have not been configured.' });
   const subscription = req.body;

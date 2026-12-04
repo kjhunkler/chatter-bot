@@ -200,24 +200,20 @@ time {
 .detail h2,
 .run-row strong,
 .token-row,
-.event,
-.feed-message {
+.event {
   overflow-wrap: anywhere;
 }
 .event,
-.token-row,
-.feed-message {
+.token-row {
   border-top: 1px solid var(--line);
   padding: 12px 0;
 }
-.event p,
-.feed-message p {
+.event p {
   white-space: pre-wrap;
   color: #233e34;
   margin: 5px 0;
 }
-.event time,
-.feed-message time {
+.event time {
   display: block;
 }
 .event a {

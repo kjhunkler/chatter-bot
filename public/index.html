@@ -9,7 +9,7 @@
 <body>
 <header><div class="bar"><a class="brand" href="/"><img src="/icon.svg" alt="">chatter</a><div class="actions"><button id="install" hidden>Install app</button><button id="signout" hidden>Sign out</button></div></div></header>
 <main>
-<nav aria-label="Workspace"><button data-view="inbox" aria-current="page">Agent inbox</button><button data-view="feed">Shared feed</button><button data-view="settings">Settings</button></nav>
+<nav aria-label="Workspace"><button data-view="inbox" aria-current="page">Agent inbox</button><button data-view="settings">Settings</button></nav>
 <h1 id="page-title">Agent inbox</h1>
 <p id="page-description">Follow private runs and answer your agent from here.</p>
 <div id="signin" class="card"><h2>Sign in to Chatter</h2><p>Use your Google account to open your workspace.</p><div id="google"></div><p id="signin-help">Loading Google sign-in…</p></div>
@@ -23,9 +23,6 @@
       <form id="reply-form" hidden><label for="reply">Your reply</label><textarea id="reply" required maxlength="2000" rows="3"></textarea><button class="primary" type="submit">Send reply</button></form>
     </section>
   </div>
-</section>
-<section id="feed" aria-label="Shared feed" class="card panel" hidden>
-  <h2>Your conversation</h2><form id="composer"><label for="message">Message everyone</label><textarea id="message" required maxlength="1000" rows="3"></textarea><button class="primary" type="submit">Send message</button></form><div id="messages"></div>
 </section>
 <section id="settings" aria-label="Settings" class="panel" hidden><div class="settings-grid">
   <section class="card"><h2>CLI pairing</h2><p>Create a token, then run <code>chatter pair</code> on your computer and paste it at the prompt.</p>

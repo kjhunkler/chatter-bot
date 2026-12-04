@@ -1,6 +1,6 @@
 # Chatter
 
-A PWA with a private inbox for your CLI agents, Google sign-in, Web Push, and a separate shared message feed. Node 24 serves the API and app. The shell works offline. Agent runs and conversations require a connection.
+A PWA with a private inbox for your CLI agents, Google sign-in, and Web Push. Node 24 serves the API and app. The shell works offline. Agent runs and conversations require a connection.
 
 ## Connect an agent in VS Code
 
@@ -38,7 +38,7 @@ Publish the database module before deploying the Node server. The bridge adds pr
 
 ## Test the real integrations
 
-- Sign in with a configured Google test account; post a message and reload. A second account should see the shared feed.
+- Sign in with a configured Google test account and confirm the Agent inbox loads. A second account should see only its own runs.
 - Enable notifications, then click **Send a test push**. This makes a server-to-push-service request, not a local-only notification. Subscriptions persist in SpacetimeDB. There is one subscription per account; enabling another device replaces it.
 - Test background delivery with the app minimized. HTTPS is required outside localhost. On iOS/iPadOS 16.4+, install to the Home Screen first. Browser/device policies may still affect delivery.
 - Turn notifications off to remove the stored subscription. Signing out ends the current Chatter session. Browser notification permission is managed separately.
@@ -47,7 +47,7 @@ Publish the database module before deploying the Node server. The bridge adds pr
 
 ## Plan and boundaries
 
-Chatter stores browser sessions in SpacetimeDB and sends an HttpOnly session cookie. Sessions last 30 days from sign-in. Sign in again after expiry or if you clear site data. Agent inboxes are account-scoped and the separate conversation feed is shared. Questions are durable and push delivery is best-effort. The bridge uses polling and per-process rate limits and supports one push subscription per account.
+Chatter stores browser sessions in SpacetimeDB and sends an HttpOnly session cookie. Sessions last 30 days from sign-in. Sign in again after expiry or if you clear site data. Agent inboxes are account-scoped. Questions are durable and push delivery is best-effort. The bridge uses polling and per-process rate limits and supports one push subscription per account.
 
 Live Google login, database persistence, and remote push require external account configuration and cannot be verified with placeholder credentials. Never commit `.env`, database tokens, deploy hooks, or VAPID private keys.
 

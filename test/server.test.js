@@ -11,11 +11,12 @@ test('setup status exposes missing settings, never credentials', async () => {
  assert.equal(response.headers.get('cache-control'), 'no-store');
 });
 test('unconfigured backend fails closed', async () => {
- const response = await request('/api/messages'); assert.equal(response.status, 503);
+ const response = await request('/api/agent/runs'); assert.equal(response.status, 503);
 });
 test('installable shell assets are served', async () => {
  const manifest = await (await request('/manifest.webmanifest')).json();
  for (const icon of manifest.icons) assert.equal((await request(icon.src)).status, 200);
  assert.equal((await request('/sw.js')).headers.get('cache-control'), 'no-cache');
- assert.match(await (await request('/')).text(), /Your conversation/);
+ const page = await (await request('/')).text();
+ assert.match(page, /Agent inbox/); assert.doesNotMatch(page, /Shared feed/);
 });
